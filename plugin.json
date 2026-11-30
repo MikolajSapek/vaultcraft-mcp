@@ -8,7 +8,7 @@
   },
   "homepage": "https://github.com/MikolajSapek/vaultcraft-mcp",
   "repository": "https://github.com/MikolajSapek/vaultcraft-mcp",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "logo": "logo.png",
   "keywords": [
     "obsidian",

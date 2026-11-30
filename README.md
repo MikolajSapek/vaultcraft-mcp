@@ -42,4 +42,4 @@ After changing the templates in vaultcraft, run `scripts/sync-templates.sh ../va
 
 ## License
 
-MIT
+Apache 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
