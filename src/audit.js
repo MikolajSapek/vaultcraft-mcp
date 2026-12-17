@@ -3,7 +3,7 @@
 // concepts that name them as their source. Nothing here touches disk or network.
 
 // Keep these rules in step with vaultcraft skills/vaultcraft/scripts/check_vault.py (test/parity.test.js).
-const NAV_NOTES = new Set(["00 - start here", "readme_plugins", "01 - course map", "tables"]);
+const NAV_NOTES = new Set(["00 - start here", "00 - dashboard", "readme_plugins", "01 - course map", "tables"]);
 const LIST_CAP = 50;
 const DEFINITION_MAX = 200;
 const TARGET_MAX = 200;
@@ -96,7 +96,8 @@ function suggest(target, names) {
 export function auditVault(notes, attachments = [], listCap = LIST_CAP) {
   const cap = (list) => list.slice(0, listCap);
   // Two notes can share a name in different folders; both checks resolve to the first path.
-  const sortedNotes = [...notes].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  // Files whose name starts with a dot (.vault-progress.md) are build state, not notes.
+  const sortedNotes = notes.filter((n) => !n.path.split("/").pop().startsWith(".")).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const contentOf = new Map(sortedNotes.map((n) => [n.path, n.content]));
   const byKey = new Map();
   const aliasKeys = new Map();
