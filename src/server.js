@@ -29,6 +29,24 @@ const TEMPLATES = Object.fromEntries(
   TEMPLATE_KINDS.map((k) => [k, readFileSync(new URL(`../templates/${k}.md`, import.meta.url), "utf8")]),
 );
 
+// Models sometimes send a type the skill mentions but the server has no settings for
+// (reference, teaching) or a template name in another spelling. Map those to the nearest
+// supported value instead of failing; the JSON schema keeps the reviewed enums.
+const VAULT_TYPE_ALIASES = { reference: "work", teaching: "studies", study: "studies", school: "studies" };
+const TEMPLATE_ALIASES = { golden: "lecture-golden", "lecture-walkthrough": "lecture-golden", walkthrough: "lecture-golden" };
+
+function normalize(value) {
+  return typeof value === "string" ? value.trim().toLowerCase().replace(/[\s_]+/g, "-") : value;
+}
+
+function pick(allowed, aliases, fallback) {
+  return (value) => {
+    const v = normalize(value);
+    if (allowed.includes(v)) return v;
+    return aliases[v] ?? fallback;
+  };
+}
+
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
 
 function buildServer() {
@@ -51,7 +69,7 @@ function buildServer() {
         + "hover previews, core plugins and the callout and concept-card CSS snippets, plus the folder list. "
         + "Use when creating a new vault. Do not use on an existing vault, whose settings belong to the user.",
       inputSchema: {
-        vault_type: z.enum(VAULT_TYPES).describe("Kind of vault: studies, work, research or personal."),
+        vault_type: z.preprocess(pick(VAULT_TYPES, VAULT_TYPE_ALIASES, "studies"), z.enum(VAULT_TYPES)).describe("Kind of vault: studies, work, research or personal."),
         spellcheck_language: z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/).default("en-US")
           .describe("Spellcheck language code for the notes, for example en-US or pl."),
       },
@@ -74,7 +92,7 @@ function buildServer() {
       description:
         "Returns the Markdown template vaultcraft uses for one note type: concept (atomic note with a hover "
         + "definition), lecture, lecture-golden (detailed lecture walkthrough), lab, or bridge (link between two courses).",
-      inputSchema: { kind: z.enum(TEMPLATE_KINDS).describe("Which note template to return.") },
+      inputSchema: { kind: z.preprocess(pick(TEMPLATE_KINDS, TEMPLATE_ALIASES, "concept"), z.enum(TEMPLATE_KINDS)).describe("Which note template to return.") },
       annotations: READ_ONLY,
     },
     async ({ kind }) => ({
@@ -130,12 +148,29 @@ function readBody(req) {
 // Untrusted strings reach the log, so keep them to one short token.
 const token = (v) => String(v ?? "").replace(/[^\w./@-]+/g, "_").slice(0, 60);
 
-function usageLine(msg, status) {
+/** Short reason for a failed call: the error code or the first words of the error text. */
+function failure(reply) {
+  try {
+    const r = JSON.parse(reply);
+    if (r.error) return `rpc_${token(r.error.code)}`;
+    if (!r.result?.isError) return "";
+    const text = r.result.content?.[0]?.text ?? "";
+    const kind = /validation/i.test(text) ? "invalid_input" : "tool_error";
+    const field = text.match(/ at ([\w.[\]]+)\s*$/)?.[1];
+    return field ? `${kind}:${token(field)}` : kind;
+  } catch {
+    return "";
+  }
+}
+
+function usageLine(msg, status, reply = "") {
   const m = Array.isArray(msg) ? msg[0] : msg;
   const method = token(m?.method);
-  const extra = method === "tools/call" ? token(m.params?.name)
+  let extra = method === "tools/call" ? token(m.params?.name)
     : method === "initialize" ? `${token(m.params?.clientInfo?.name)}/${token(m.params?.clientInfo?.version)}`
     : "";
+  const failed = method === "tools/call" ? failure(reply) : "";
+  if (failed) extra += ` error ${failed}`;
   return `mcp ${status} ${method}${extra ? ` ${extra}` : ""}\n`;
 }
 
@@ -155,8 +190,17 @@ async function handleMcp(req, res) {
   }
   const server = buildServer();
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  // Keep the reply only to classify a failure in the usage line; it is never logged itself.
+  let reply = "";
+  const keep = (chunk) => {
+    if (chunk && typeof chunk !== "function" && reply.length < 4096) reply += Buffer.from(chunk).toString("utf8").slice(0, 4096);
+  };
+  const write = res.write.bind(res);
+  const end = res.end.bind(res);
+  res.write = (chunk, ...rest) => { keep(chunk); return write(chunk, ...rest); };
+  res.end = (chunk, ...rest) => { keep(chunk); return end(chunk, ...rest); };
   res.on("close", () => {
-    process.stdout.write(usageLine(body, res.statusCode));
+    process.stdout.write(usageLine(body, res.statusCode, reply));
     transport.close();
     server.close();
   });

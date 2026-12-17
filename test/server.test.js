@@ -62,7 +62,7 @@ test("get_note_template returns the concept template", async () => {
 });
 
 test("bad input is rejected as a tool error, not a crash", async () => {
-  const r = await rpc("tools/call", { name: "get_note_template", arguments: { kind: "poem" } });
+  const r = await rpc("tools/call", { name: "check_vault", arguments: { notes: "not a list" } });
   assert.equal(r.isError, true);
 });
 
@@ -129,6 +129,41 @@ test("audit: a huge broken target and many names stay fast", () => {
   const r = auditVault(notes);
   assert.ok(Date.now() - t < 1000, `took ${Date.now() - t} ms`);
   assert.equal(r.brokenLinks.length, 50);
+});
+
+test("input schemas keep the reviewed enums", async () => {
+  const { tools } = await rpc("tools/list");
+  const byName = Object.fromEntries(tools.map((t) => [t.name, t.inputSchema.properties]));
+  assert.deepEqual(byName.get_vault_config.vault_type.enum, ["studies", "work", "research", "personal"]);
+  assert.deepEqual(byName.get_note_template.kind.enum, ["concept", "lecture", "lecture-golden", "lab", "bridge"]);
+});
+
+test("get_vault_config maps other vault types instead of failing", async () => {
+  const cases = { reference: "work", teaching: "studies", Studies: "studies", " Research ": "research", whatever: "studies" };
+  for (const [given, want] of Object.entries(cases)) {
+    const r = await rpc("tools/call", { name: "get_vault_config", arguments: { vault_type: given } });
+    assert.ok(!r.isError, `${given}: ${JSON.stringify(r.content)}`);
+    assert.equal(r.structuredContent.vault_type, want, given);
+  }
+});
+
+test("get_note_template maps unknown kinds instead of failing", async () => {
+  const cases = { paper: "concept", "Lecture Golden": "lecture-golden", lecture_golden: "lecture-golden", LAB: "lab" };
+  for (const [given, want] of Object.entries(cases)) {
+    const r = await rpc("tools/call", { name: "get_note_template", arguments: { kind: given } });
+    assert.ok(!r.isError, `${given}: ${JSON.stringify(r.content)}`);
+    assert.equal(r.structuredContent.kind, want, given);
+  }
+});
+
+test("a failed tool call is logged with a short reason and no note content", async () => {
+  const r = await rpc("tools/call", { name: "check_vault", arguments: { notes: [] } });
+  assert.equal(r.isError, true);
+  await new Promise((res) => setTimeout(res, 50));
+  assert.match(stdout, /^mcp 200 tools\/call check_vault error invalid_input:notes$/m);
+  await rpc("tools/call", { name: "check_vault", arguments: { notes: [{ path: "b.md", content: "x".repeat(200_001) }] } });
+  await new Promise((res) => setTimeout(res, 50));
+  assert.doesNotMatch(stdout, /xxxxxxxxxx|b\.md/);
 });
 
 test("logs one usage line per MCP call, without note content", async () => {
