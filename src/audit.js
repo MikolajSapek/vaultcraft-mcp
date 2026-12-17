@@ -164,7 +164,7 @@ export function auditVault(notes, attachments = [], listCap = LIST_CAP) {
     + missingExample.length + fewLinks.length + missingBacklinks.length;
   return {
     summary: {
-      notes: notes.length,
+      notes: sortedNotes.length,
       concepts,
       wikilinks: [...outbound.values()].reduce((sum, s) => sum + s.size, 0),
       issues,

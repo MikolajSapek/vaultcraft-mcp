@@ -122,6 +122,16 @@ test("audit: links resolve case-insensitively like Obsidian; short names get no 
   assert.deepEqual(r.brokenLinks, [{ note: "A.md", target: "DDL", embed: false, suggestion: null }]);
 });
 
+test("audit: dot files and the dashboard are not notes or orphans", () => {
+  const r = auditVault([
+    { path: ".vault-progress.md", content: "[[Home]]" },
+    { path: "00 - Dashboard.md", content: "[[Home]]" },
+    { path: "Home.md", content: "[[00 - Dashboard]]" },
+  ]);
+  assert.deepEqual(r.orphanNotes, []);
+  assert.equal(r.summary.notes, 2);
+});
+
 test("audit: a huge broken target and many names stay fast", () => {
   const notes = Array.from({ length: 1000 }, (_, i) => ({ path: `N${i} ${"x".repeat(40)}.md`, content: "" }));
   notes.push({ path: "Big.md", content: `[[${"a".repeat(190_000)}]] ` + Array.from({ length: 200 }, (_, i) => `[[missing ${i} ${"y".repeat(36)}]]`).join(" ") });
