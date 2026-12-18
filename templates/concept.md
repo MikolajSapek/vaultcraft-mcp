@@ -1,5 +1,5 @@
 ---
-tags: [concept, course/COURSE_SHORT_NAME]
+tags: [concept]
 aliases: []
 source: "[[L0X - Lecture Title]]"
 status: new
@@ -17,6 +17,15 @@ course: COURSE_NAME
 ## Intuition
 
 2–4 sentences in plain language. Explain it the way you'd explain it to a classmate over coffee. Use an analogy if helpful.
+
+## Diagram
+
+One Pele-valid Mermaid diagram of the structure, or the slide image that shows it (`![[L0X_slide07.png]]`). Replace this flow with the concept's own parts.
+
+```mermaid
+flowchart LR
+  A[Input] --> B[Concept Name] --> C[Result]
+```
 
 ## Formal details
 
@@ -51,12 +60,14 @@ For theoretical concepts: a real-world scenario.
 
 ## Relations
 
-- Generalization of: [[Specific Variant]]
-- Specialization: [[Broader Concept]]
+- Broader concept: [[Broader Concept]]
+- Narrower variants: [[Specific Variant]]
 - Contrast: [[Similar But Different]]
-- Used in: [[L0X - Lecture]]
+- Used in: [[L0X - Lecture Title]]
 
 ## Simple explanation (ELI5)
+
+One section per explanation style chosen at intake (ELI5 shown here; Real-world, Historical, Counter-example and the others follow the same callout pattern). Drop this one if ELI5 was not chosen.
 
 > [!tip] Explain like I'm five
 > Replace this with a 3-5 sentence analogy using everyday objects/situations - toys, cooking, sports, school. The goal: a 10-year-old should be able to repeat the core idea back after reading. Zero jargon.

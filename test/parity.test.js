@@ -55,6 +55,12 @@ const FIXTURE = {
   "Concepts/Lonely.md": "---\ntags: [concept]\n---\nNo callout.",
   "Assets/slides.pdf": "",
   "Dashboard.base": "",
+  // 0.6.25 edge cases: NFD names, same name in two folders, BOM, quoted aliases, whole tags, template folders.
+  "Concepts/Caf\u0065\u0301.md": "---\ntags: [\"#Concept\"]\naliases: [\"Fit, predict\", CV]\n---\nSee [[A/Foo]] and [[B/Foo]].",
+  "A/Foo.md": "\uFEFF---\ntags:\n  - concept/ml\nsource: \"[[L01 - Intro]]\"\n---\n[[Caf\u00e9]] [[Fit, predict]] [[CV]]",
+  "B/Foo.md": "---\ntags: [course/concept-drift, concepts]\n---\n[[Café]]",
+  "_Templates/concept.md": "---\ntags: [concept]\n---\n[[Template Target]]",
+  "Templates/lecture.md": "[[Another Template Target]]",
 };
 
 test("JS and Python checks agree on the edge-case fixture", { skip: !existsSync(SCRIPT) && `no vaultcraft checkout at ${VAULTCRAFT}` }, () => {

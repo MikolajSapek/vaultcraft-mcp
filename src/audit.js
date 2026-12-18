@@ -9,18 +9,22 @@ const DEFINITION_MAX = 200;
 const TARGET_MAX = 200;
 const LINKS_MAX = 50_000;
 const FUZZY_MAX = 48;
+// Folders the goal check never reads: app settings, build state and note templates.
+const SKIP_DIRS = new Set([".obsidian", ".vaultcraft", ".trash", ".git", "_templates", "templates"]);
+const skipped = (path) => path.split("/").slice(0, -1).some((d) => SKIP_DIRS.has(d.toLowerCase()));
 
 const stripCode = (text) => text.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
 // Obsidian resolves links case-insensitively, so names are compared in lower case.
+// NFC: macOS writes file names decomposed (NFD), links are usually composed.
 const baseName = (path) => path.split("/").pop().replace(/\.md$/i, "");
-const key = (name) => name.toLowerCase();
+const key = (name) => name.normalize("NFC").trim().toLowerCase();
 
 /** Wikilink targets in a note: [[Target]], [[Folder/Target|alias]], ![[file.pdf#page=2]]. */
 function linkTargets(text) {
   const targets = [];
   for (const m of stripCode(text).matchAll(/(!?)\[\[([^\]|#^]+)(?:[|#^][^\]]*)?\]\]/g)) {
     // In tables the alias pipe is escaped: [[Note\\|alias]].
-    const raw = m[2].replace(/\\$/, "").trim();
+    const raw = m[2].replace(/\\+$/, "").trim();
     if (raw) targets.push({ raw, embed: m[1] === "!" });
   }
   return targets;
@@ -33,14 +37,29 @@ function frontmatter(text) {
 
 function aliases(fm) {
   const inline = fm.match(/^aliases:\s*\[(.*?)\]/m);
-  if (inline) return inline[1].split(",").map((a) => a.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+  if (inline) {
+    // Split on commas outside quotes: ["Fit, predict", CV] is two aliases.
+    return [...inline[1].matchAll(/\s*(?:"([^"]*)"|'([^']*)'|([^,]*?))\s*(?:,|$)/g)]
+      .map((m) => (m[1] || m[2] || m[3] || "").trim())
+      .filter(Boolean);
+  }
   const block = fm.match(/^aliases:\s*\n((?:\s*-\s*.+\n?)+)/m);
   return block ? block[1].split("\n").map((a) => a.trim().replace(/^-\s*/, "").replace(/^["']|["']$/g, "")).filter(Boolean) : [];
 }
 
-function isConcept(fm) {
-  return /^tags:.*\bconcept\b/m.test(fm) || /^\s*-\s*concept\s*$/m.test(fm);
+/** Whole tags from `tags: [a, b]`, `tags: a` or a block list; `course/concept-drift` is one tag. */
+function tags(fm) {
+  const m = fm.match(/^tags:[ \t]*(.*)$/m);
+  if (!m) return [];
+  const clean = (t) => t.trim().replace(/^-/, "").trim().replace(/^["'#]+|["'#]+$/g, "").toLowerCase();
+  const inline = m[1].trim();
+  if (inline) return inline.replace(/^\[|\]$/g, "").split(",").filter((t) => t.trim()).map(clean);
+  const block = fm.slice(m.index + m[0].length + 1).match(/^((?:[ \t]*-[ \t]*.+\n?)+)/);
+  return block ? block[1].split("\n").filter((t) => t.trim()).map(clean) : [];
 }
+
+// A whole tag or an Obsidian nested child of it (concept/ml), never a longer word (concept-drift).
+const isConcept = (fm) => tags(fm).some((t) => t === "concept" || t.startsWith("concept/"));
 
 function sourceLecture(fm) {
   const m = fm.match(/^source:\s*["']?\[\[([^\]|#]+)/m);
@@ -97,17 +116,23 @@ export function auditVault(notes, attachments = [], listCap = LIST_CAP) {
   const cap = (list) => list.slice(0, listCap);
   // Two notes can share a name in different folders; both checks resolve to the first path.
   // Files whose name starts with a dot (.vault-progress.md) are build state, not notes.
-  const sortedNotes = notes.filter((n) => !n.path.split("/").pop().startsWith(".")).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const sortedNotes = notes
+    .filter((n) => !n.path.split("/").pop().startsWith(".") && !skipped(n.path))
+    .map((n) => ({ ...n, content: n.content.replace(/^\uFEFF/, "") }))
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const contentOf = new Map(sortedNotes.map((n) => [n.path, n.content]));
   const byKey = new Map();
   const aliasKeys = new Map();
+  const pathKeys = new Map(sortedNotes.map((n) => [key(n.path.replace(/\.md$/i, "")), n.path]));
   for (const n of sortedNotes) if (!byKey.has(key(baseName(n.path)))) byKey.set(key(baseName(n.path)), n.path);
   for (const n of sortedNotes) {
     for (const a of aliases(frontmatter(n.content))) if (!aliasKeys.has(key(a))) aliasKeys.set(key(a), n.path);
   }
+  // Obsidian resolves a link by path ([[A/Foo]]), then by name, then by alias.
+  const resolve = (raw) => pathKeys.get(key(raw)) ?? byKey.get(key(baseName(raw))) ?? aliasKeys.get(key(raw));
   const names = [...new Set(sortedNotes.map((n) => baseName(n.path)))];
   // Obsidian also resolves [[Dashboard]] to Dashboard.base, so match attachments with and without extension.
-  const attachmentNames = new Set(attachments.flatMap((p) => {
+  const attachmentNames = new Set(attachments.filter((p) => !skipped(p)).flatMap((p) => {
     const file = p.split("/").pop();
     return [p, file, file.replace(/\.[^.]+$/, "")].map(key);
   }));
@@ -122,7 +147,7 @@ export function auditVault(notes, attachments = [], listCap = LIST_CAP) {
     for (const { raw, embed } of linkTargets(note.content)) {
       if (++linkCount > LINKS_MAX) throw new Error(`More than ${LINKS_MAX} links: check the vault in parts.`);
       if (raw.length > TARGET_MAX) continue;
-      const target = byKey.get(key(baseName(raw))) ?? aliasKeys.get(key(raw));
+      const target = resolve(raw);
       if (target) {
         if (target !== note.path) linked.add(target);
       } else if (!attachmentNames.has(key(raw)) && !attachmentNames.has(key(raw.split("/").pop())) && !reported.has(raw)) {
@@ -154,7 +179,8 @@ export function auditVault(notes, attachments = [], listCap = LIST_CAP) {
     else if (definition.length > DEFINITION_MAX) longDefinition.push(name);
     if (!hasExample(content)) missingExample.push(name);
     if (outbound.get(path).size < 2) fewLinks.push(name);
-    const lecture = byKey.get(key(sourceLecture(fm) ?? ""));
+    const source = sourceLecture(fm);
+    const lecture = source ? resolve(source) : undefined;
     if (lecture && !outbound.get(lecture).has(path)) {
       missingBacklinks.push({ lecture: baseName(lecture), concept: name });
     }
