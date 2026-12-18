@@ -61,6 +61,8 @@ const FIXTURE = {
   "B/Foo.md": "---\ntags: [course/concept-drift, concepts]\n---\n[[Café]]",
   "_Templates/concept.md": "---\ntags: [concept]\n---\n[[Template Target]]",
   "Templates/lecture.md": "[[Another Template Target]]",
+  "Concepts/Commented.md": "---\ntags: [concept] # main topic\n---\n[[A/Foo.md]] [[B/Foo.md]]",
+  "Concepts/Not A Concept.md": "---\ntags:\n  - lecture\n  - #concept\n---\n[[Commented]]",
 };
 
 test("JS and Python checks agree on the edge-case fixture", { skip: !existsSync(SCRIPT) && `no vaultcraft checkout at ${VAULTCRAFT}` }, () => {

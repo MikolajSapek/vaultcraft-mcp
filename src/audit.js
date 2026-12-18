@@ -51,11 +51,13 @@ function aliases(fm) {
 function tags(fm) {
   const m = fm.match(/^tags:[ \t]*(.*)$/m);
   if (!m) return [];
-  const clean = (t) => t.trim().replace(/^-/, "").trim().replace(/^["'#]+|["'#]+$/g, "").toLowerCase();
-  const inline = m[1].trim();
-  if (inline) return inline.replace(/^\[|\]$/g, "").split(",").filter((t) => t.trim()).map(clean);
+  // A YAML comment starts with "#" at the start of the value or after a space.
+  const uncomment = (t) => t.replace(/(?:^|\s+)#.*$/, "");
+  const clean = (t) => uncomment(t).trim().replace(/^-/, "").trim().replace(/^["'#]+|["'#]+$/g, "").toLowerCase();
+  const inline = uncomment(m[1]).trim();
+  if (inline) return inline.replace(/^\[|\]$/g, "").split(",").map(clean).filter(Boolean);
   const block = fm.slice(m.index + m[0].length + 1).match(/^((?:[ \t]*-[ \t]*.+\n?)+)/);
-  return block ? block[1].split("\n").filter((t) => t.trim()).map(clean) : [];
+  return block ? block[1].split("\n").map(clean).filter(Boolean) : [];
 }
 
 // A whole tag or an Obsidian nested child of it (concept/ml), never a longer word (concept-drift).
@@ -129,7 +131,7 @@ export function auditVault(notes, attachments = [], listCap = LIST_CAP) {
     for (const a of aliases(frontmatter(n.content))) if (!aliasKeys.has(key(a))) aliasKeys.set(key(a), n.path);
   }
   // Obsidian resolves a link by path ([[A/Foo]]), then by name, then by alias.
-  const resolve = (raw) => pathKeys.get(key(raw)) ?? byKey.get(key(baseName(raw))) ?? aliasKeys.get(key(raw));
+  const resolve = (raw) => pathKeys.get(key(raw.replace(/\.md$/i, ""))) ?? byKey.get(key(baseName(raw))) ?? aliasKeys.get(key(raw));
   const names = [...new Set(sortedNotes.map((n) => baseName(n.path)))];
   // Obsidian also resolves [[Dashboard]] to Dashboard.base, so match attachments with and without extension.
   const attachmentNames = new Set(attachments.filter((p) => !skipped(p)).flatMap((p) => {
